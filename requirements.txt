@@ -1,0 +1,4 @@
+azure-eventhub>=5.11,<6
+pandas>=2.2,<3
+PyYAML>=6,<7
+requests>=2.32,<3

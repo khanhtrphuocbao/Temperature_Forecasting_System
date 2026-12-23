@@ -1,96 +1,49 @@
-from typing import List, Union, Optional
-from pathlib import Path
+"""Small client for the NASA POWER daily point API (https://power.larc.nasa.gov/)."""
+from __future__ import annotations
+
 from datetime import date, datetime
-import requests
+from typing import Sequence, Union
+
 import pandas as pd
-import os
-pd.set_option('display.max_rows', 500)
-pd.set_option('display.max_columns', 500)
-pd.set_option('display.width', 1000)
+import requests
+
+DEFAULT_PARAMETERS = ("T2M", "QV2M", "RH2M", "PRECTOTCORR", "PS", "WS2M")
+FILL_VALUE = -999  # NASA POWER marks missing observations with this number
+
+DateLike = Union[date, datetime, pd.Timestamp]
 
 
 class PowerAPI:
-    """
-    Query the NASA Power API.
-    Check https://power.larc.nasa.gov/ for documentation
-    Attributes
-    ----------
-    url : str
-        Base URL
-    """
-    url = "https://power.larc.nasa.gov/api/temporal/daily/point?"
+    url = "https://power.larc.nasa.gov/api/temporal/daily/point"
 
-    def __init__(self,
-                 start: Union[date, datetime, pd.Timestamp],
-                 end: Union[date, datetime, pd.Timestamp],
-                 long: float, lat: float,
-                 use_long_names: bool = False,
-                 parameter: Optional[List[str]] = None):
-        """
-        Parameters
-        ----------
-        start: Union[date, datetime, pd.Timestamp]
-        end: Union[date, datetime, pd.Timestamp]
-        long: float
-            Longitude as float
-        lat: float
-            Latitude as float
-        use_long_names: bool
-            NASA provides both identifier and human-readable names for the fields. If set to True this will parse
-            the data with the latter
-        parameter: Optional[List[str]]
-            List with the parameters to query.
-            Default is ['T2M_RANGE', 'TS', 'T2MDEW', 'T2MWET', 'T2M_MAX', 'T2M_MIN', 'T2M', 'QV2M', 'RH2M',
-                        'PRECTOTCORR', 'PS', 'WS10M', 'WS10M_MAX', 'WS10M_MIN', 'WS10M_RANGE', 'WS50M', 'WS50M_MAX',
-                        'WS50M_MIN', 'WS50M_RANGE']
-        """
+    def __init__(self, start: DateLike, end: DateLike, long: float, lat: float,
+                 parameter: Sequence[str] | None = None, timeout: float = 60):
+        if start > end:
+            raise ValueError("start must not be after end")
         self.start = start
         self.end = end
         self.long = long
         self.lat = lat
-        self.use_long_names = use_long_names
-        if parameter is None:
-            self.parameter = ['T2M', 'QV2M', 'RH2M',
-                              'PRECTOTCORR', 'PS', 'WS2M']
+        self.parameter = list(parameter or DEFAULT_PARAMETERS)
+        self.timeout = timeout
 
-        self.request = self._build_request()
-
-    def _build_request(self) -> str:
-        """
-        Build the request
-        Returns
-        -------
-        str
-            Full request including parameter
-        """
-        r = self.url
-        r += f"parameters={(',').join(self.parameter)}"
-        r += '&community=RE'
-        r += f"&longitude={self.long}"
-        r += f"&latitude={self.lat}"
-        r += f"&start={self.start.strftime('%Y%m%d')}"
-        r += f"&end={self.end.strftime('%Y%m%d')}"
-        r += '&format=JSON'
-
-        return r
+    @property
+    def params(self) -> dict[str, str]:
+        return {
+            "parameters": ",".join(self.parameter),
+            "community": "RE",
+            "longitude": str(self.long),
+            "latitude": str(self.lat),
+            "start": self.start.strftime("%Y%m%d"),
+            "end": self.end.strftime("%Y%m%d"),
+            "format": "JSON",
+        }
 
     def get_weather(self) -> pd.DataFrame:
-        """
-        Main method to query the weather data
-        Returns
-        -------
-        pd.DataFrame
-            Pandas DataFrame with DateTimeIndex
-        """
-
-        response = requests.get(self.request)
-
-        assert response.status_code == 200
-
-        data_json = response.json()
-
-        records = data_json['properties']['parameter']
-
-        df = pd.DataFrame.from_dict(records)
-
-        return df
+        """Return one row per day, with missing observations as NaN."""
+        response = requests.get(self.url, params=self.params, timeout=self.timeout)
+        response.raise_for_status()
+        df = pd.DataFrame.from_dict(response.json()["properties"]["parameter"])
+        df.index = pd.to_datetime(df.index, format="%Y%m%d")
+        df.index.name = "DATE"  # the notebooks read this column name
+        return df.mask(df == FILL_VALUE)

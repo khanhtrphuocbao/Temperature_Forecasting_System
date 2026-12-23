@@ -1,45 +1,58 @@
-# A Small-Scale Temperature Forecasting System using Time Series Models Applied in Ho Chi Minh City
+# Temperature forecasting for Ho Chi Minh City
 
-Urban living benefits greatly from weather forecasting since it may lower weather-related losses, safeguard public health and safety, and promote both economic growth and quality of life. The main goal of this work is to develop a small-scale temperature forecasting system employing a cutting-edge time series model. In order to do so, data on Ho Chi Minh City's temperature is gathered. The performance of several time series models based on machine learning and deep learning is then evaluated for input data of various lengths. To create a small-scale temperature forecasting system, the best model is chosen. The suggested approach is particularly well suited for a smart agricultural indoor temperature forecasting system, which cannot be accomplished with any large-scale temperature forecasting systems.
-Published in: 2022 IEEE International Conference on Communication, Networks and Satellite (COMNETSAT)
+Compares classical and neural time-series models on daily temperature from NASA POWER, with a crawler for the data and a sender that streams it to Azure Event Hubs.
 
-Date of Conference: 03-05 November 2022
+```mermaid
+flowchart LR
+  N[NASA POWER API] --> C[crawl/main.py] --> F[data/*.csv]
+  F --> M[model/*.ipynb]
+  F --> S[sendtoehub/sendtoazure.py] --> A[Azure Event Hubs]
+```
 
-Date Added to IEEE Xplore: 02 January 2023
+## Data
 
-ISBN Information:
+Daily records from 1 January 2000 to 30 November 2023 at 10.8767° N, 106.8099° E: temperature at 2 m (`T2M`), specific and relative humidity, precipitation, surface pressure and wind speed. Change the location or dates in `crawl/config.yaml`.
 
-DOI: 10.1109/COMNETSAT56033.2022.9994437 (https://ieeexplore.ieee.org/document/9994437)
+## Results saved in the notebooks
 
-Publisher: IEEE
+| Notebook | Model | Test RMSE | Test R² |
+| --- | --- | ---: | ---: |
+| `AR, MA and ARIMA.ipynb` | ARIMA | 0.628 °C | 0.912 |
+| `RNN.ipynb` | RNN, 3 previous days | 0.049 (scaled) | 0.897 |
+| `RNN.ipynb` | RNN, 5 previous days | 0.053 (scaled) | 0.882 |
+| `RNN.ipynb` | RNN, 7 previous days | 0.073 (scaled) | 0.770 |
 
-Conference Location: Solo, Indonesia
+ARIMA(7,1,2) is refitted every day and tested one step ahead on 2020–2021. The RNNs are tested on the last 10% of their data, and their errors are on values scaled to 0–1. Compare the models by R² rather than RMSE, and only roughly, because the test sets differ. The RNN scaler was also fitted on the full series, test period included.
 
-# nasa-power-api
+`Regression.ipynb` reports R² = 0.979, but it estimates temperature from humidity, rain and wind **of the same day**. That is not a forecast and should not be compared with the rows above.
 
-Download meteorological data records from Nasa Power.
-You will receive data on:
+## Run it
 
-- Temperature (Temperature at 2 Meters, Wet Bulb Temperature at 2 Meters, etc.)
-- Humidity/Precipitation (Specific Humidity at 2 Meters, Relative Humidity at 2 Meters, Precipitation)
-- Wind/Pressure (Surface Pressure, Wind Speed at 10 meters, etc.)
-  You can find a detailed list of all available parameters at: https://power.larc.nasa.gov/data-access-viewer/
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python crawl/main.py                              # writes data/<lon>;<lat>.csv
+```
 
-# Usage Instructions
+To stream the file to Azure, copy `.env.example`, export both variables, then run:
 
-Simply edit the config.yaml by specifying your latitude, longitude, start date, and end date values. 
+```bash
+python sendtoehub/sendtoazure.py "data/106.809947;10.876685.csv"
+```
 
-Location
-lat: 53.524960
+Each day is sent as one JSON event. Use a *Send*-only access policy and keep the connection string out of Git.
 
-lon: -1.627447
+Tests: `pip install pytest && pytest`. They use fake services and do not call NASA or Azure.
 
-Date
+## Limitations
 
-Format: YYYYMMDD, Earliest is 19810101
+- The notebooks were written for Google Colab and need their file paths changed to run locally.
+- Models are compared on one location and one split, without a naive "same as yesterday" baseline.
 
-start_date: 20100301
+## Reference
 
-end_date: 20210101
+*A Small-Scale Temperature Forecasting System using Time Series Models Applied in Ho Chi Minh City*, IEEE COMNETSAT 2022, [doi:10.1109/COMNETSAT56033.2022.9994437](https://ieeexplore.ieee.org/document/9994437).
 
-Hit run to save the respective .csv file in the project's data directory.
+## License
+
+See [LICENSE](LICENSE).

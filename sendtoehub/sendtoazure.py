@@ -1,49 +1,58 @@
+"""Send the crawled weather records to Azure Event Hubs, one JSON event per day.
+
+The connection string is read from the environment. Never write it in this file.
+"""
+import argparse
 import json
+import os
+from pathlib import Path
+from typing import Iterable, Iterator
 
-from azure.eventhub import EventData, EventHubProducerClient
+import pandas as pd
 
 
-def send_json_to_eventhub(
-    json_file_path, eventhub_connection_str, eventhub_name
-):
-    # Read content from the JSON file
-    with open(json_file_path, "r") as file:
-        json_data = json.load(file)
+def read_events(csv_path: Path) -> Iterator[str]:
+    """Yield each CSV row as a complete JSON document."""
+    for record in json.loads(pd.read_csv(csv_path).to_json(orient="records")):
+        yield json.dumps(record)
 
-    # Convert to JSON string
-    json_string = json.dumps(json_data)
 
-    # Event Hubs connection information
-    connection_str = eventhub_connection_str
+def send_events(producer, events: Iterable[str], make_event) -> int:
+    """Pack events into as few batches as possible and return how many were sent."""
+    batch, in_batch, sent = producer.create_batch(), 0, 0
+    for body in events:
+        event = make_event(body)
+        try:
+            batch.add(event)
+        except ValueError:  # the batch is full
+            if in_batch == 0:
+                raise
+            producer.send_batch(batch)
+            sent += in_batch
+            batch, in_batch = producer.create_batch(), 0
+            batch.add(event)
+        in_batch += 1
+    if in_batch:
+        producer.send_batch(batch)
+        sent += in_batch
+    return sent
 
-    # Create connection client
-    producer_client = EventHubProducerClient.from_connection_string(
-        connection_str, eventhub_name=eventhub_name
-    )
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("csv", type=Path, help="file written by crawl/main.py")
+    args = parser.parse_args()
     try:
-        # Split data into batches to avoid size limit
-        for batch_data in split_data(json_string):
-            event_data_batch = producer_client.create_batch()
-            event_data = EventData(batch_data)
-            event_data_batch.add(event_data)
-            producer_client.send_batch(event_data_batch)
+        connection = os.environ["EVENTHUB_CONNECTION_STRING"]
+        name = os.environ["EVENTHUB_NAME"]
+    except KeyError as error:
+        raise SystemExit(f"Set {error.args[0]} first (see .env.example)")
 
-            print(f"Data has been sent to Event Hubs: {batch_data}")
+    from azure.eventhub import EventData, EventHubProducerClient
 
-    finally:
-        # Close the connection
-        producer_client.close()
+    with EventHubProducerClient.from_connection_string(connection, eventhub_name=name) as producer:
+        print(f"Sent {send_events(producer, read_events(args.csv), EventData)} events to {name}")
 
 
-def split_data(data, chunk_size=256):
-    for i in range(0, len(data), chunk_size):
-        yield data[i : i + chunk_size]
-
-
-# Replace with your actual information
-json_file_path = "/Users/mac/Personal/learning_zone/Projects/End to end Weather Forecast/Temprature-Forecast-using-Microsoft-Azure/data/106.809947;10.876685.json"  # convert .csv file to .json file
-eventhub_connection_str = ""  # Access key of Event Hub
-eventhub_name = ""  # Name of Event Hub
-# Call the function to send JSON file to Event Hub
-send_json_to_eventhub(json_file_path, eventhub_connection_str, eventhub_name)
+if __name__ == "__main__":
+    main()

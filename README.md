@@ -49,9 +49,11 @@ Tests: `pip install pytest && pytest`. They use fake services and do not call NA
 - The notebooks were written for Google Colab and need their file paths changed to run locally.
 - Models are compared on one location and one split, without a naive "same as yesterday" baseline.
 
-## Reference
+## Publication
 
-*A Small-Scale Temperature Forecasting System using Time Series Models Applied in Ho Chi Minh City*, IEEE COMNETSAT 2022, [doi:10.1109/COMNETSAT56033.2022.9994437](https://ieeexplore.ieee.org/document/9994437).
+This work was published at IEEE COMNETSAT 2022. Bao-Khanh P. Truong, the owner of this repository, is a co-author.
+
+> Quoc-Nam Nguyen, Chau-Thang Phan, Van-Nguyen Dinh, Bao-Khanh P. Truong, Thuy-Hong T. Dang, Trong-Hop Do. *A Small-Scale Temperature Forecasting System using Time Series Models Applied in Ho Chi Minh City.* [doi:10.1109/COMNETSAT56033.2022.9994437](https://ieeexplore.ieee.org/document/9994437)
 
 ## License
 
